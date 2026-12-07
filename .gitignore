@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Secrets
+.env
+
+# Jupyter
+.ipynb_checkpoints/
+
+# DuckDB local warehouse (rebuilt from raw, not committed)
+*.duckdb
+*.duckdb.wal
+
+# dbt build artifacts
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/
+
+# Editor / OS
+.vscode/
+Thumbs.db
