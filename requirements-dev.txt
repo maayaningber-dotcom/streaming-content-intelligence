@@ -1,1 +1,2 @@
+-r requirements.txt
 ipykernel==7.4.0
