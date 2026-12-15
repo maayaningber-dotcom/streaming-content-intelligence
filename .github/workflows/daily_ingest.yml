@@ -1,0 +1,48 @@
+name: Daily TMDB ingest
+
+on:
+  schedule:
+    - cron: "17 4 * * *"  # every day at 04:17 UTC
+  workflow_dispatch:       # allows a manual run from the Actions tab
+
+permissions:
+  contents: write          # needed to push the new data files
+
+concurrency:
+  group: daily-ingest
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run ingestion
+        env:
+          TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
+        run: python ingestion/collect.py
+
+      - name: Commit and push raw data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/raw
+          if git diff --cached --quiet; then
+            echo "No new data to commit"
+          else
+            git commit -m "Add raw snapshot $(date -u +%Y-%m-%d)"
+            git push
+          fi
