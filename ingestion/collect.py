@@ -109,36 +109,54 @@ def save_json(data, path):
         json.dump(data, f, ensure_ascii=False)
 
 
+def load_tracked_titles():
+    """Return every (media_type, id) that ever appeared in a saved trending file."""
+    titles = set()
+    for path in (RAW_DIR / "trending").glob("dt=*/*.json"):
+        media_type = path.stem.split("_")[0]  # "tv_day" -> "tv"
+        with open(path, encoding="utf-8") as f:
+            pages = json.load(f)
+        for page in pages:
+            for title in page["results"]:
+                # TV and movie ids are separate id spaces, so the type is part of the key
+                titles.add((media_type, title["id"]))
+    return titles
+
+
 def main():
     snapshot_date = datetime.now(timezone.utc).date().isoformat()
     headers = get_headers()
     print(f"Snapshot date (UTC): {snapshot_date}")
 
     # 1. Trending lists
-    titles = set()
     for media_type, window in TRENDING_LISTS:
         pages = fetch_trending(media_type, window, headers)
         path = RAW_DIR / "trending" / f"dt={snapshot_date}" / f"{media_type}_{window}.json"
         save_json(pages, path)
-
-        for page in pages:
-            for title in page["results"]:
-                titles.add((media_type, title["id"]))
         print(f"Saved {media_type}_{window}: {len(pages)} pages")
 
-    # 2. Watch providers for every unique title seen today
+    # 2. Watch providers for every title ever seen in trending, including today's (saved above)
+    titles = load_tracked_titles()
     providers = []
+    not_found = 0
     total = len(titles)
-    print(f"Fetching providers for {total} unique titles")
+    print(f"Fetching providers for {total} tracked titles")
     for i, (media_type, title_id) in enumerate(sorted(titles), start=1):
-        providers.append(fetch_providers(media_type, title_id, headers))
+        try:
+            providers.append(fetch_providers(media_type, title_id, headers))
+        except requests.HTTPError as error:
+            # A title deleted from TMDB would otherwise fail every future run
+            if error.response.status_code != 404:
+                raise
+            not_found += 1
+            print(f"  WARNING: {media_type} {title_id} not found (404), skipped")
         time.sleep(REQUEST_DELAY_SECONDS)
         if i % PROGRESS_EVERY == 0 or i == total:
             print(f"  providers: {i}/{total}")
 
     path = RAW_DIR / "watch_providers" / f"dt={snapshot_date}" / "providers.json"
     save_json(providers, path)
-    print(f"Saved providers for {len(providers)} titles")
+    print(f"Saved providers for {len(providers)} titles ({not_found} not found)")
 
 
 if __name__ == "__main__":
