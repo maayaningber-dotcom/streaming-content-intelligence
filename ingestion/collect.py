@@ -21,6 +21,14 @@ COUNTRIES = ["IL", "US"]
 REQUEST_DELAY_SECONDS = 0.1
 REQUEST_TIMEOUT_SECONDS = 30
 
+# Retries: transient errors (rate limit, server errors, network) are retried with
+# exponential backoff; permanent errors (401, 404, ...) fail immediately
+MAX_ATTEMPTS = 4
+BACKOFF_BASE_SECONDS = 1
+MAX_WAIT_SECONDS = 60
+RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+PROGRESS_EVERY = 50
+
 # Repo root = one level above this file's folder, so the script works from any directory
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RAW_DIR = REPO_ROOT / "data" / "raw"
@@ -30,12 +38,46 @@ def get_headers():
     """Read the TMDB token from the environment and build request headers."""
     load_dotenv()  # loads .env locally; on GitHub Actions the variable is already set
     token = os.getenv("TMDB_READ_ACCESS_TOKEN")
-    if token is None:
-        raise RuntimeError("TMDB_READ_ACCESS_TOKEN is not set")
+    if not token:  # catches both a missing and an empty variable
+        raise RuntimeError("TMDB_READ_ACCESS_TOKEN is not set or empty")
     return {
         "Authorization": f"Bearer {token}",
         "accept": "application/json",
     }
+
+
+def backoff_seconds(attempt, response=None):
+    """Seconds to wait before the next attempt: the server's Retry-After if given, else exponential."""
+    wait = BACKOFF_BASE_SECONDS * 2 ** (attempt - 1)  # 1, 2, 4, ...
+    if response is not None:
+        retry_after = response.headers.get("Retry-After", "")
+        if retry_after.isdigit():
+            wait = int(retry_after)
+    return min(wait, MAX_WAIT_SECONDS)
+
+
+def get_json(url, headers, params=None):
+    """GET a URL and return the parsed JSON, retrying transient errors up to MAX_ATTEMPTS times."""
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            response = requests.get(
+                url, headers=headers, params=params, timeout=REQUEST_TIMEOUT_SECONDS
+            )
+        except (requests.ConnectionError, requests.Timeout) as error:
+            if attempt == MAX_ATTEMPTS:
+                raise
+            reason = type(error).__name__
+            wait = backoff_seconds(attempt)
+        else:
+            # Success, a permanent error, or out of attempts: stop here
+            if response.status_code not in RETRYABLE_STATUS_CODES or attempt == MAX_ATTEMPTS:
+                response.raise_for_status()
+                return response.json()
+            reason = f"HTTP {response.status_code}"
+            wait = backoff_seconds(attempt, response)
+
+        print(f"  {reason} on {url} (attempt {attempt}/{MAX_ATTEMPTS}), retrying in {wait}s")
+        time.sleep(wait)
 
 
 def fetch_trending(media_type, window, headers):
@@ -43,11 +85,7 @@ def fetch_trending(media_type, window, headers):
     url = f"{BASE_URL}/trending/{media_type}/{window}"
     pages = []
     for page in range(1, PAGES + 1):
-        response = requests.get(
-            url, headers=headers, params={"page": page}, timeout=REQUEST_TIMEOUT_SECONDS
-        )
-        response.raise_for_status()
-        pages.append(response.json())
+        pages.append(get_json(url, headers, {"page": page}))
         time.sleep(REQUEST_DELAY_SECONDS)
     return pages
 
@@ -55,9 +93,7 @@ def fetch_trending(media_type, window, headers):
 def fetch_providers(media_type, title_id, headers):
     """Fetch watch providers for one title, keeping only COUNTRIES."""
     url = f"{BASE_URL}/{media_type}/{title_id}/watch/providers"
-    response = requests.get(url, headers=headers, timeout=REQUEST_TIMEOUT_SECONDS)
-    response.raise_for_status()
-    data = response.json()
+    data = get_json(url, headers)
 
     all_countries = data.get("results", {})
     data["results"] = {c: all_countries[c] for c in COUNTRIES if c in all_countries}
@@ -92,9 +128,13 @@ def main():
 
     # 2. Watch providers for every unique title seen today
     providers = []
-    for media_type, title_id in sorted(titles):
+    total = len(titles)
+    print(f"Fetching providers for {total} unique titles")
+    for i, (media_type, title_id) in enumerate(sorted(titles), start=1):
         providers.append(fetch_providers(media_type, title_id, headers))
         time.sleep(REQUEST_DELAY_SECONDS)
+        if i % PROGRESS_EVERY == 0 or i == total:
+            print(f"  providers: {i}/{total}")
 
     path = RAW_DIR / "watch_providers" / f"dt={snapshot_date}" / "providers.json"
     save_json(providers, path)
