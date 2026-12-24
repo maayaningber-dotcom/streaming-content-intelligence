@@ -1,9 +1,9 @@
-"""Daily TMDB ingestion: trending lists and watch providers, saved as raw JSON."""
+"""Daily TMDB ingestion: trending lists, watch providers and title details, saved as raw JSON."""
 
 import json
 import os
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import requests
@@ -18,6 +18,7 @@ TRENDING_LISTS = [
     ("movie", "week"),
 ]
 COUNTRIES = ["IL", "US"]
+DETAILS_MAX_AGE_DAYS = 7  # details change slowly, so each title is refreshed weekly
 REQUEST_DELAY_SECONDS = 0.1
 REQUEST_TIMEOUT_SECONDS = 30
 
@@ -102,6 +103,40 @@ def fetch_providers(media_type, title_id, headers):
     return data
 
 
+def fetch_details(media_type, title_id, headers):
+    """Fetch details for one title. Movies also get release dates, keeping only COUNTRIES."""
+    url = f"{BASE_URL}/{media_type}/{title_id}"
+    params = {"append_to_response": "release_dates"} if media_type == "movie" else None
+    data = get_json(url, headers, params)
+
+    if "release_dates" in data:
+        data["release_dates"]["results"] = [
+            c for c in data["release_dates"]["results"] if c["iso_3166_1"] in COUNTRIES
+        ]
+    data["media_type"] = media_type
+    return data
+
+
+def fetch_for_titles(titles, fetch, headers, label):
+    """Call fetch for every (media_type, id) and return the results, skipping titles TMDB deleted."""
+    results = []
+    total = len(titles)
+    print(f"Fetching {label} for {total} titles")
+    for i, (media_type, title_id) in enumerate(sorted(titles), start=1):
+        try:
+            results.append(fetch(media_type, title_id, headers))
+        except requests.HTTPError as error:
+            # A title deleted from TMDB would otherwise fail every future run
+            if error.response.status_code != 404:
+                raise
+            print(f"  WARNING: {media_type} {title_id} not found (404), skipped")
+        time.sleep(REQUEST_DELAY_SECONDS)
+        if i % PROGRESS_EVERY == 0 or i == total:
+            print(f"  {label}: {i}/{total}")
+    print(f"Fetched {label} for {len(results)} of {total} titles")
+    return results
+
+
 def save_json(data, path):
     """Write data to path as JSON, creating parent folders if needed."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -123,6 +158,27 @@ def load_tracked_titles():
     return titles
 
 
+def select_titles_due_for_details(titles, snapshot_date):
+    """Return the titles with no saved details, or whose latest copy is DETAILS_MAX_AGE_DAYS old."""
+    last_fetched = {}
+    for path in sorted((RAW_DIR / "title_details").glob("dt=*/details.json")):
+        fetched_on = path.parent.name.removeprefix("dt=")
+        # Ignore today's file: a re-run must refetch the same titles, not overwrite it with fewer
+        if fetched_on >= snapshot_date:
+            continue
+        with open(path, encoding="utf-8") as f:
+            for title in json.load(f):
+                last_fetched[(title["media_type"], title["id"])] = fetched_on
+
+    today = date.fromisoformat(snapshot_date)
+    return {
+        title
+        for title in titles
+        if title not in last_fetched
+        or (today - date.fromisoformat(last_fetched[title])).days >= DETAILS_MAX_AGE_DAYS
+    }
+
+
 def main():
     snapshot_date = datetime.now(timezone.utc).date().isoformat()
     headers = get_headers()
@@ -137,26 +193,14 @@ def main():
 
     # 2. Watch providers for every title ever seen in trending, including today's (saved above)
     titles = load_tracked_titles()
-    providers = []
-    not_found = 0
-    total = len(titles)
-    print(f"Fetching providers for {total} tracked titles")
-    for i, (media_type, title_id) in enumerate(sorted(titles), start=1):
-        try:
-            providers.append(fetch_providers(media_type, title_id, headers))
-        except requests.HTTPError as error:
-            # A title deleted from TMDB would otherwise fail every future run
-            if error.response.status_code != 404:
-                raise
-            not_found += 1
-            print(f"  WARNING: {media_type} {title_id} not found (404), skipped")
-        time.sleep(REQUEST_DELAY_SECONDS)
-        if i % PROGRESS_EVERY == 0 or i == total:
-            print(f"  providers: {i}/{total}")
+    providers = fetch_for_titles(titles, fetch_providers, headers, "providers")
+    save_json(providers, RAW_DIR / "watch_providers" / f"dt={snapshot_date}" / "providers.json")
 
-    path = RAW_DIR / "watch_providers" / f"dt={snapshot_date}" / "providers.json"
-    save_json(providers, path)
-    print(f"Saved providers for {len(providers)} titles ({not_found} not found)")
+    # 3. Details, last because they can be fetched on another day and availability cannot
+    due = select_titles_due_for_details(titles, snapshot_date)
+    if due:
+        details = fetch_for_titles(due, fetch_details, headers, "details")
+        save_json(details, RAW_DIR / "title_details" / f"dt={snapshot_date}" / "details.json")
 
 
 if __name__ == "__main__":
