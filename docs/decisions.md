@@ -46,7 +46,7 @@ Evidence for each decision is in `notebooks/01_explore_tmdb_api.ipynb` unless st
 - Both cost only a few extra calls per day, and trending history cannot be fetched retroactively. Which window answers which question is decided at the modeling stage.
 - Movies are needed for question 5 (theatrical → streaming).
 **Consequences:** `day` brings more distinct titles, so any list of tracked titles grows faster.
-**Note:** Movie endpoints are assumed to behave like TV. Not yet verified.
+**Note:** Movie endpoints behave like TV, with different field names. Verified on 2026-12-24 (206 movies).
 
 ## D4. Pagination: 5 pages per list, deduplicate in staging
 
