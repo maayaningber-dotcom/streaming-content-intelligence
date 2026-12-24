@@ -110,6 +110,26 @@ Evidence for each decision is in `notebooks/01_explore_tmdb_api.ipynb` unless st
 
 ---
 
+## D8. Title details and release dates: refreshed weekly per title
+
+**Date:** 2026-12-24
+**Decision:** Collect details for every tracked title, plus `release_dates` for movies (`IL`/`US` only). Each run fetches only titles with no saved details or whose latest copy is at least 7 days old. Stored in `data/raw/title_details/dt=YYYY-MM-DD/details.json`.
+**Why:**
+- Question 5 needs a theatrical date per country. `release_dates` also reaches back before collection started, and its `note` field sometimes names the platform.
+- Details change slowly (`status`, seasons, episodes, moved dates), so a weekly copy is enough history for the SCD2 snapshot.
+- Refreshing by age instead of on a fixed weekday means a failed run is caught up by the next one.
+**Evidence (206 movies, 2026-12-24):** theatrical date in `IL` for 42% and in `US` for 60%; digital date in `IL` for 20% and in `US` for 65%.
+**Rejected:**
+- Every day: doubles the calls for data that rarely changes.
+- Once per title: no history, so new seasons and moved dates would be missed.
+**Consequences:**
+- A day's details file holds only the titles refreshed that day. The current version of a title is its latest row across all days.
+- A change is dated to the refresh that saw it, so up to 7 days late.
+- Most titles were first fetched on the same day, so one run a week is about twice as long.
+- Details run last, and the workflow commits whatever was saved even if a step fails, so a details failure cannot lose that day's availability. The run is still marked as failed.
+
+---
+
 ## Open decisions
 
 - **"No availability data" vs "not available":** how many days after `first_air_date` / release before missing data counts as a problem (Stage 4 test).
