@@ -90,7 +90,26 @@ Evidence for each decision is in `notebooks/01_explore_tmdb_api.ipynb` unless st
 
 ---
 
+## D7. Availability tracking: every title ever seen in trending
+
+**Date:** 2026-12-22
+**Decision:** Every day, check watch providers for every title that ever appeared in a saved trending file, not only today's trending titles. The list is rebuilt on each run from `data/raw/trending/`.
+**Why:**
+- Questions 4 (platform moves) and 5 (theatrical → streaming) need the same title followed over time, including after it stops trending.
+- Availability history cannot be fetched retroactively. Extra tracking can be stopped at any time; missed days cannot be recovered.
+- Raw files are the only state, so there is no separate tracking list that can go out of sync.
+**Evidence (raw data, 2026-12-15 to 2026-12-22):** 416 titles seen in 8 days, of which 194 (47%) were no longer trending on the last day and had stopped being checked.
+**Rejected:**
+- Today's trending titles only (the original collector): leaves gaps in questions 4 and 5.
+- Titles seen in the last 90 days: bounded size, but an arbitrary cutoff can end tracking just before a title reaches streaming.
+**Consequences:**
+- The list only grows (15-20 new titles per day at the time of the decision). Revisit at 1,500 titles.
+- A title that returns 404 is skipped with a warning, otherwise one title deleted from TMDB would fail every run. Any other error still stops the run.
+- Titles that left trending before 2026-12-22 have a gap in their availability history.
+- `providers.json` now includes titles that are not trending that day, so questions about current demand must join to that day's trending list.
+
+---
+
 ## Open decisions
 
-- **Which titles get daily availability checks:** only today's trending titles, or every title ever seen in trending (needed for questions 4–5, since titles move platforms or reach streaming after they stop trending). The minimal collector starts with today's trending only.
 - **"No availability data" vs "not available":** how many days after `first_air_date` / release before missing data counts as a problem (Stage 4 test).
