@@ -1,0 +1,4 @@
+name: streaming_content
+version: "1.0.0"
+profile: streaming_content
+model-paths: ["models"]
