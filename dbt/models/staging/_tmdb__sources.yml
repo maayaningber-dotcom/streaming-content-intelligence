@@ -1,0 +1,15 @@
+sources:
+  - name: tmdb
+    description: Raw TMDB API responses, saved daily as JSON by ingestion/collect.py.
+    config:
+      formatter: oldstyle
+    tables:
+      - name: trending
+        description: One row per page of a trending list (4 lists a day, 5 pages each).
+        config:
+          external_location: >-
+            read_json('../data/raw/trending/dt=*/*.json',
+            columns = {page: 'INTEGER', results: 'JSON[]'},
+            hive_partitioning = true,
+            hive_types = {dt: DATE},
+            filename = true)
