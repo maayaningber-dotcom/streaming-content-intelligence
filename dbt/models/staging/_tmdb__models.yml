@@ -1,0 +1,48 @@
+models:
+  - name: stg_tmdb__trending
+    description: >
+      Titles in each TMDB trending list, per day.
+      One row per snapshot_date, media_type, time_window and title.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [snapshot_date, media_type, time_window, title_id]
+    columns:
+      - name: snapshot_date
+        description: Day the list was collected (UTC).
+        data_tests:
+          - not_null
+      - name: media_type
+        description: tv or movie.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [tv, movie]
+      - name: time_window
+        description: Trending window, day or week.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [day, week]
+      - name: title_id
+        description: TMDB id. Unique only within a media_type.
+        data_tests:
+          - not_null
+      - name: title_key
+        description: Unique title identifier, media_type and title_id joined (e.g. tv-224377).
+        data_tests:
+          - not_null
+      - name: title_name
+        description: Title name as returned by TMDB.
+        data_tests:
+          - not_null
+      - name: trending_rank
+        description: Position in the list, first one seen. Approximate, can shift by a few places.
+        data_tests:
+          - not_null
+      - name: popularity
+        description: TMDB popularity, the demand measure. A proxy based on activity on TMDB, not views.
+        data_tests:
+          - not_null
