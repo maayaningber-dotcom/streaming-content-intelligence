@@ -1,0 +1,8 @@
+# Safe to commit: a local DuckDB file has no credentials
+streaming_content:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: warehouse.duckdb
+      threads: 4

@@ -130,6 +130,27 @@ Evidence for each decision is in `notebooks/01_explore_tmdb_api.ipynb` unless st
 
 ---
 
+## D9. dbt staging: structure and conventions
+
+**Date:** 2026-12-27
+**Decision:**
+- Sources read the raw JSON files directly. Nested fields stay `JSON` in the source and are typed in staging.
+- Staging models are materialized as **tables**, not views.
+- Availability is split into two models: `stg_tmdb__availability_checks` (every title checked that day) and `stg_tmdb__watch_providers` (one row per offer).
+- Every model has a `title_key` (`media_type-id`, e.g. `movie-550`), so joins and tests use one column.
+- Title details leave out `popularity` and votes.
+**Why:**
+- The API adds and drops keys, so a fixed schema at the source would break or lose data. Availability types are read dynamically, and an `accepted_values` test fails when a new one appears.
+- A view would parse all JSON files again for every test and downstream model, and that cost grows daily.
+- 140 of 505 titles checked on 2026-12-26 had no offers in IL or US, so they have no offer rows. Without the checks model, "not available" and "not checked that day" look the same, and titles that were not checked before D7 would create false exits in question 4.
+- `popularity` changes daily, so in title details it would make every refresh a new SCD2 version. It is already in trending.
+**Rejected:**
+- Views (the usual dbt default for staging): right when the source is a database table, wasteful when it is JSON files.
+- The `dbt_utils` package: only one test was needed from it (unique combination of columns), written here in a few lines. Revisit if more is needed.
+**Verification:** all 6 models matched an independent count in Python over the raw files (2026-12-15 to 2026-12-26).
+
+---
+
 ## Open decisions
 
 - **"No availability data" vs "not available":** how many days after `first_air_date` / release before missing data counts as a problem (Stage 4 test).

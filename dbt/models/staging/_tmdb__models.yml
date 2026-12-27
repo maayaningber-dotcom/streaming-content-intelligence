@@ -1,0 +1,268 @@
+version: 2
+
+models:
+  - name: stg_tmdb__trending
+    description: >
+      Titles in each TMDB trending list, per day. One row per snapshot_date, media_type,
+      time_window and title. Duplicates between pages are removed.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [snapshot_date, media_type, time_window, title_id]
+    columns:
+      - name: snapshot_date
+        description: Day the list was collected (UTC).
+        data_tests: [not_null]
+      - name: media_type
+        description: tv or movie. Part of the title key, because TV and movie ids overlap.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [tv, movie]
+      - name: time_window
+        description: Trending window, day or week.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [day, week]
+      - name: title_id
+        description: TMDB id. Unique only within a media_type.
+        data_tests: [not_null]
+      - name: title_key
+        description: Unique title identifier, media_type and title_id joined (e.g. movie-550).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_tmdb__title_details')
+                field: title_key
+              config:
+                severity: warn  # a title deleted from TMDB (404) never gets details
+      - name: trending_rank
+        description: Position in the list, first one seen. Approximate, can shift by a few places.
+        data_tests: [not_null]
+      - name: title_name
+        description: Title in English when TMDB has it.
+        data_tests: [not_null]
+      - name: release_date
+        description: Movie release date or first air date of a TV show. Null when unknown.
+      - name: original_language
+        description: ISO 639-1 code of the original language.
+      - name: popularity
+        description: >
+          TMDB popularity, the demand measure. A proxy based on activity on TMDB, not views.
+        data_tests: [not_null]
+      - name: vote_average
+        description: Average TMDB user rating, 0 to 10. Is 0 when there are no votes.
+      - name: vote_count
+        description: Number of TMDB user ratings.
+
+  - name: stg_tmdb__availability_checks
+    description: >
+      Every title whose availability was checked, per day, including titles with none.
+      Tells "not available" apart from "not checked that day". Titles that stopped trending
+      before 2026-12-22 have a gap (decision D7).
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [snapshot_date, title_key]
+    columns:
+      - name: snapshot_date
+        description: Day of the check (UTC).
+        data_tests: [not_null]
+      - name: media_type
+        description: tv or movie.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [tv, movie]
+      - name: title_id
+        description: TMDB id. Unique only within a media_type.
+        data_tests: [not_null]
+      - name: title_key
+        description: Unique title identifier (e.g. movie-550).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_tmdb__title_details')
+                field: title_key
+              config:
+                severity: warn  # a title deleted from TMDB (404) never gets details
+      - name: has_il_data
+        description: Whether TMDB returned any availability data for Israel.
+        data_tests: [not_null]
+      - name: has_us_data
+        description: Whether TMDB returned any availability data for the US.
+        data_tests: [not_null]
+
+  - name: stg_tmdb__watch_providers
+    description: >
+      Where each title is available, per day. One row per snapshot_date, title, country,
+      availability_type and provider. Data from JustWatch via TMDB.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [snapshot_date, title_key, country_code, availability_type, provider_id]
+    columns:
+      - name: snapshot_date
+        description: Day of the check (UTC).
+        data_tests: [not_null]
+      - name: media_type
+        description: tv or movie.
+      - name: title_id
+        description: TMDB id. Unique only within a media_type.
+      - name: title_key
+        description: Unique title identifier (e.g. movie-550).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_tmdb__availability_checks')
+                field: title_key
+      - name: country_code
+        description: IL or US.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [IL, US]
+      - name: availability_type
+        description: >
+          flatrate (included in a subscription), ads (free with ads), free, rent or buy.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [flatrate, ads, free, rent, buy]
+      - name: provider_id
+        description: TMDB provider id. One company can have several (e.g. Netflix 8 and 1796).
+        data_tests: [not_null]
+      - name: provider_name
+        description: Provider name as shown on TMDB.
+        data_tests: [not_null]
+      - name: display_priority
+        description: Display order of the provider on TMDB. Not a popularity measure.
+
+  - name: stg_tmdb__title_details
+    description: >
+      Title metadata, one row per title and fetched_date. Refreshed about once a week,
+      so the current version of a title is its latest fetched_date.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [title_key, fetched_date]
+    columns:
+      - name: fetched_date
+        description: Day the details were fetched (UTC).
+        data_tests: [not_null]
+      - name: media_type
+        description: tv or movie.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [tv, movie]
+      - name: title_id
+        description: TMDB id. Unique only within a media_type.
+        data_tests: [not_null]
+      - name: title_key
+        description: Unique title identifier (e.g. movie-550).
+        data_tests: [not_null]
+      - name: title_name
+        description: Title in English when TMDB has it.
+        data_tests: [not_null]
+      - name: original_title_name
+        description: Title in the original language.
+      - name: release_date
+        description: Movie release date or first air date of a TV show. Null when unknown.
+      - name: original_language
+        description: ISO 639-1 code of the original language.
+      - name: origin_countries
+        description: List of ISO 3166-1 country codes.
+      - name: status
+        description: Production status, e.g. Released, Returning Series, Ended.
+        data_tests: [not_null]
+      - name: runtime_minutes
+        description: Movies only. Null when unknown (TMDB returns 0).
+      - name: budget_usd
+        description: Movies only. Null when unknown (TMDB returns 0).
+      - name: revenue_usd
+        description: Movies only. Null when unknown (TMDB returns 0).
+      - name: tv_type
+        description: TV only, e.g. Scripted, Miniseries, Reality.
+      - name: is_in_production
+        description: TV only.
+      - name: number_of_seasons
+        description: TV only.
+      - name: number_of_episodes
+        description: TV only.
+      - name: last_air_date
+        description: TV only. Date of the latest aired episode.
+
+  - name: stg_tmdb__title_genres
+    description: Genres of each title, one row per title, fetched_date and genre.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [title_key, fetched_date, genre_id]
+    columns:
+      - name: fetched_date
+        description: Day the details were fetched (UTC).
+        data_tests: [not_null]
+      - name: media_type
+        description: tv or movie.
+      - name: title_id
+        description: TMDB id. Unique only within a media_type.
+      - name: title_key
+        description: Unique title identifier (e.g. movie-550).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_tmdb__title_details')
+                field: title_key
+      - name: genre_id
+        description: TMDB genre id. TV and movies have partly different genre lists.
+        data_tests: [not_null]
+      - name: genre_name
+        description: Genre name.
+        data_tests: [not_null]
+
+  - name: stg_tmdb__release_dates
+    description: >
+      Movie release dates in IL and US by release type. One row per movie, fetched_date,
+      country, release_type, release_date and note. Movies only.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [title_key, fetched_date, country_code, release_type, release_date, note]
+    columns:
+      - name: fetched_date
+        description: Day the details were fetched (UTC).
+        data_tests: [not_null]
+      - name: title_id
+        description: TMDB movie id.
+      - name: title_key
+        description: Unique title identifier (e.g. movie-550).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_tmdb__title_details')
+                field: title_key
+      - name: country_code
+        description: IL or US.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [IL, US]
+      - name: release_type
+        description: premiere, theatrical_limited, theatrical, digital, physical or tv.
+        data_tests: [not_null]  # null means TMDB added a type the model does not map
+      - name: release_date
+        description: Release date in that country.
+        data_tests: [not_null]
+      - name: note
+        description: Free text, sometimes the platform or festival. Empty when there is none.
