@@ -46,3 +46,55 @@ models:
         description: TMDB popularity, the demand measure. A proxy based on activity on TMDB, not views.
         data_tests:
           - not_null
+
+  - name: stg_tmdb__watch_providers
+    description: >
+      Where each title is available, per day.
+      One row per snapshot_date, title, country, availability_type and provider.
+      Titles with no availability have no rows. Source of the data is JustWatch, through TMDB.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [snapshot_date, media_type, title_id, country, availability_type, provider_id]
+    columns:
+      - name: snapshot_date
+        description: Day the availability was checked (UTC).
+        data_tests:
+          - not_null
+      - name: media_type
+        description: tv or movie.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [tv, movie]
+      - name: title_id
+        description: TMDB id. Unique only within a media_type.
+        data_tests:
+          - not_null
+      - name: title_key
+        description: Unique title identifier, media_type and title_id joined (e.g. tv-224377).
+        data_tests:
+          - not_null
+      - name: country
+        description: Country code, IL or US.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [IL, US]
+      - name: availability_type
+        description: flatrate (subscription), ads (free with ads), free, rent or buy.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [flatrate, ads, free, rent, buy]
+      - name: provider_id
+        description: TMDB id of the platform. One company can have several ids.
+        data_tests:
+          - not_null
+      - name: provider_name
+        description: Platform name as returned by TMDB.
+        data_tests:
+          - not_null
