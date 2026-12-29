@@ -1,7 +1,7 @@
 # Decisions log
 
 Every significant technical decision, with the reason and the alternatives that were rejected.
-Evidence for each decision is in `notebooks/01_explore_tmdb_api.ipynb` unless stated otherwise.
+Evidence for D1-D8 is in `notebooks/01_explore_tmdb_api.ipynb` unless stated otherwise.
 
 ---
 
@@ -66,6 +66,8 @@ Evidence for each decision is in `notebooks/01_explore_tmdb_api.ipynb` unless st
 - ~5 titles in the top 100 are missing on any given day, unknowably which.
 - Stage 4 test: unique titles per list per day.
 
+**Update (2026-12-29, 60 lists over 15 days):** a list has 93 unique titles on average (range 83-99), so about 7 of the top 100 are probably missing, and up to 17 on the worst day. Deduplication removes the repeated title but cannot recover the one that was skipped.
+
 ## D5. Raw layer: store responses as returned
 
 **Date:** 2026-12-15
@@ -127,6 +129,46 @@ Evidence for each decision is in `notebooks/01_explore_tmdb_api.ipynb` unless st
 - A change is dated to the refresh that saw it, so up to 7 days late.
 - Most titles were first fetched on the same day, so one run a week is about twice as long.
 - Details run last, and the workflow commits whatever was saved even if a step fails, so a details failure cannot lose that day's availability. The run is still marked as failed.
+
+---
+
+## D9. dbt version: v1, not v2
+
+**Date:** 2026-12-27
+**Decision:** Use dbt Core v1 (`dbt-core` 1.12.8, `dbt-duckdb` 1.12.0), pinned in `requirements-dbt.txt`.
+**Why:** v1 is supported and was tested on this project's data, on Windows and Linux.
+**Rejected:** v2 now. Changing the major version while building the models adds risk and answers no business question.
+**Consequences:** Moving to v2 is reconsidered after version 1.0.
+
+---
+
+## D10. Staging models: tables, not views
+
+**Date:** 2026-12-27
+**Decision:** Models in `models/staging/` are materialized as `table` (set once in `dbt_project.yml`).
+**Why:** A view stores only the query, so every read, including each of the tests, parses all the raw JSON files again. A table parses them once per build.
+**Evidence (`stg_tmdb__trending`, 15 days of data, 2026-12-29):** the same count query takes about 1 ms on the table and 27 ms on the view logic. The gap is small today, but the cost of the view grows with every day collected.
+**Rejected:** `view`, the common default for staging. It fits when the source is already a warehouse table, not a folder of JSON files.
+**Consequences:**
+- The data is as fresh as the last `dbt build`, so new raw files need a build to appear.
+- Data is stored twice (JSON and DuckDB). The DuckDB file is not committed and can be rebuilt from raw.
+- `dbt build` creates the table before testing it, so after a failed test the bad rows stay in the table until the next successful build.
+
+---
+
+## D11. Grain test: our own generic test, not `dbt_utils`
+
+**Date:** 2026-12-27
+**Decision:** Test the grain of each model with `unique_combination`, a generic test in `dbt/tests/generic/`.
+**Why:** dbt's built-in `unique` checks a single column, and the grain here is a combination of columns. The test is one short query (`GROUP BY` + `HAVING count(*) > 1`).
+**Rejected:** the `dbt_utils` package: it has an equivalent test, but it would be a dependency for one test.
+**Evidence (2026-12-29, data broken on purpose):**
+- Deduplication removed from the model: the test failed with 429 duplicated combinations.
+- Unexpected file `show_day.json` added: `accepted_values` on `media_type` failed.
+- One raw file deleted: all tests passed.
+**Consequences:**
+- Row-level tests cannot detect missing data. A completeness test (4 lists per day, unique titles per list) is planned for Stage 4.
+- If more tests from `dbt_utils` are needed, switch to the package.
 
 ---
 
