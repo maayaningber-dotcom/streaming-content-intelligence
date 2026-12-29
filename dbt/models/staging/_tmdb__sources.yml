@@ -13,3 +13,13 @@ sources:
             hive_partitioning = true,
             hive_types = {dt: DATE},
             filename = true)
+      - name: watch_providers
+        description: >-
+          One row per title checked that day, including titles with no availability.
+          Holds every title ever seen in trending since 2026-12-22, only that day's trending titles before.
+        config:
+          external_location: >-
+            read_json('../data/raw/watch_providers/dt=*/providers.json',
+            columns = {id: 'BIGINT', media_type: 'VARCHAR', results: 'JSON'},
+            hive_partitioning = true,
+            hive_types = {dt: DATE})
